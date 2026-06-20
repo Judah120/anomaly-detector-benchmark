@@ -1,0 +1,12 @@
+{
+  "n_train_normal": 800,
+  "n_test_normal": 200,
+  "n_test_anomaly": 300,
+  "anomaly_classes": [
+    "port_scan",
+    "dos",
+    "exfiltration",
+    "brute_force"
+  ],
+  "n_features": 23
+}
