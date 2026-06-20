@@ -2,8 +2,8 @@
 
 > A comparative study of three unsupervised anomaly detectors under four adversarial perturbation regimes on synthetic network traffic data.
 
-**Author:** Judah Idowu · [judahidowu.lovable.app](https://judahidowu.lovable.app) · [LinkedIn](https://linkedin.com/in/judah-idowu)  
-**Related work:** [IoT Anomaly Detection (2025)](https://doi.org/10.13140/RG.2.2.23518.14408) · [LLM Injection Detector](https://github.com/judahidowu/llm-injection-detector)
+**Author:** Judah Idowu · [LinkedIn](https://linkedin.com/in/judah-idowu)  
+**Related work:** [IoT Anomaly Detection (2025)](https://doi.org/10.13140/RG.2.2.23518.14408) · [LLM Injection Detector](https://github.com/Judah120/llm-injection-detector)
 
 ---
 
@@ -37,7 +37,7 @@ This extends the methodology from [Idowu (2025)](https://doi.org/10.13140/RG.2.2
 
 ![Baseline Comparison](figures/baseline_comparison.png)
 
-**Notable finding on the Autoencoder:** Despite achieving AUC-ROC = 1.0000, the Autoencoder's F1 score is only 0.3651. This is a threshold calibration problem — the reconstruction error distribution requires careful threshold tuning, which does not translate well from the validation set to test. AUC-ROC measures discriminability but not calibration; F1 measures practical detection utility. The discrepancy illustrates why reporting AUC alone is insufficient for evaluating anomaly detectors intended for operational deployment.
+**Notable finding on the Autoencoder:** Despite achieving AUC-ROC = 1.0000, the Autoencoder's F1 score is only 0.3651. This is a threshold calibration problem, the reconstruction error distribution requires careful threshold tuning, which does not translate well from the validation set to test. AUC-ROC measures discriminability but not calibration; F1 measures practical detection utility. The discrepancy illustrates why reporting AUC alone is insufficient for evaluating anomaly detectors intended for operational deployment.
 
 ![Radar Comparison](figures/radar_comparison.png)
 
@@ -64,9 +64,9 @@ We apply four adversarial perturbation types to the anomaly samples and measure 
 
 2. **Isolation Forest degrades more gracefully.** Its ensemble of random trees provides broader coverage of feature space, making it less sensitive to perturbations that shift samples near the normal boundary. This confirms findings from my prior IoT research and UEBA manuscript.
 
-3. **The Autoencoder's threshold calibration problem persists across perturbations.** Its AUC remains high under all four perturbation types, but its operational F1 never recovers — threshold sensitivity is the fundamental limitation, not discriminability.
+3. **The Autoencoder's threshold calibration problem persists across perturbations.** Its AUC remains high under all four perturbation types, but its operational F1 never recovers. Threshold sensitivity is the fundamental limitation, not discriminability.
 
-4. **Gaussian noise makes Isolation Forest *better*.** At ε=3.0, IF detection rate increases to 90%. Adding noise to attack samples makes them *more* anomalous from the forest's perspective — noise amplifies the statistical outlier signal. This is a counterintuitive result with implications for adversarial evasion strategy.
+4. **Gaussian noise makes Isolation Forest *better*.** At ε=3.0, IF detection rate increases to 90%. Adding noise to attack samples makes them *more* anomalous from the forest's perspective. Noise amplifies the statistical outlier signal. This is a counterintuitive result with implications for adversarial evasion strategy.
 
 ---
 
@@ -92,7 +92,7 @@ How does performance scale with the number of normal training samples?
 
 ![Training Size](figures/training_size.png)
 
-**Key finding:** Isolation Forest reaches near-ceiling performance (AUC≥0.99) with as few as 80 training samples. OC-SVM achieves AUC=1.0000 from n=40 onward. Both are extremely data-efficient — a practically important property for deployment in environments where labelled normal data is scarce.
+**Key finding:** Isolation Forest reaches near-ceiling performance (AUC≥0.99) with as few as 80 training samples. OC-SVM achieves AUC=1.0000 from n=40 onward. Both are extremely data-efficient; a practically important property for deployment in environments where labelled normal data is scarce.
 
 The Autoencoder's F1 remains flat across all training sizes, confirming that its limitation is structural (threshold calibration) rather than data-related. More training data does not fix the problem.
 
@@ -133,7 +133,7 @@ anomaly-detector-benchmark/
 ## Quickstart
 
 ```bash
-git clone https://github.com/judahidowu/anomaly-detector-benchmark
+git clone https://github.com/Judah120/anomaly-detector-benchmark
 cd anomaly-detector-benchmark
 pip install -r requirements.txt
 
@@ -203,9 +203,3 @@ The **Autoencoder is implemented in pure NumPy** — no PyTorch or TensorFlow de
 - **Sakurada, M., & Yairi, T.** (2014). Anomaly detection using autoencoders with nonlinear dimensionality reduction. *MLSDA Workshop.*
 - **Idowu, J.** (2025). Deploying Isolation Forest at the Edge. *IRE Journals, 8(7).* [doi:10.13140/RG.2.2.23518.14408](https://doi.org/10.13140/RG.2.2.23518.14408)
 - **Idowu, J.** (manuscript in preparation). Evaluating the Robustness of Isolation Forest in UEBA: A Case Study on the NSL-KDD Dataset.
-
----
-
-## License
-
-MIT
