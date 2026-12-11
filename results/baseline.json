@@ -1,0 +1,38 @@
+[
+  {
+    "detector": "Isolation Forest",
+    "threshold": 0.6085,
+    "auc_roc": 0.9978,
+    "avg_precision": 0.9984,
+    "f1_anomaly": 0.9631,
+    "precision_anomaly": 0.9288,
+    "recall_anomaly": 1.0,
+    "f1_normal": 0.939,
+    "accuracy": 0.954,
+    "threshold_method": "validation normal data, target FPR 0.05"
+  },
+  {
+    "detector": "One-Class SVM",
+    "threshold": 1.2174,
+    "auc_roc": 1.0,
+    "avg_precision": 1.0,
+    "f1_anomaly": 0.9677,
+    "precision_anomaly": 0.9375,
+    "recall_anomaly": 1.0,
+    "f1_normal": 0.9474,
+    "accuracy": 0.96,
+    "threshold_method": "validation normal data, target FPR 0.05"
+  },
+  {
+    "detector": "Autoencoder",
+    "threshold": 0.0989,
+    "auc_roc": 1.0,
+    "avg_precision": 1.0,
+    "f1_anomaly": 0.96,
+    "precision_anomaly": 0.9231,
+    "recall_anomaly": 1.0,
+    "f1_normal": 0.9333,
+    "accuracy": 0.95,
+    "threshold_method": "validation normal data, target FPR 0.05"
+  }
+]

@@ -124,7 +124,7 @@ def plot_evasion_curves():
         ax.legend(fontsize=8, facecolor=PANEL_BG, edgecolor=BORDER,
                   labelcolor=TEXT, loc="lower left")
 
-    plt.suptitle("Security Decay: AUC-ROC vs. Adversarial Perturbation Strength",
+    plt.suptitle("AUC-ROC vs. Perturbation Strength",
                  fontsize=13, fontweight="bold", color=TEXT, y=1.01)
     plt.tight_layout()
     plt.savefig(FIGURES_DIR / "evasion_curves.png", dpi=150,
