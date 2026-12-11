@@ -3,10 +3,18 @@ Experiment Runner
 -----------------
 Four experiments:
 
-  1. Baseline benchmark — clean test data, all three detectors
-  2. Evasion curves — detection rate vs. perturbation strength (4 attack types)
-  3. Attack-class breakdown — per-detector, per-attack-class F1
-  4. Training size sensitivity — how performance scales with n_train
+  1. Baseline benchmark: clean test data, all three detectors
+  2. Evasion curves: AUC-ROC and detection rate vs. perturbation strength
+  3. Attack-class breakdown: per-detector, per-attack-class F1
+  4. Training size sensitivity: how performance scales with n_train
+
+Protocol
+--------
+The 800 normal training samples are split into a fit set (640) and a
+validation set (160). Each detector is fit on the fit set only. Its decision
+threshold is set on the validation set so that about TARGET_FPR of normal
+validation traffic is flagged. No test labels are used to choose thresholds.
+The same fixed threshold is then used for every test and evasion metric.
 
 Run: python src/experiment.py
 """
@@ -32,32 +40,31 @@ RESULTS_DIR.mkdir(exist_ok=True)
 # Helpers
 # ---------------------------------------------------------------------------
 
+TARGET_FPR = 0.05
+VAL_FRACTION = 0.2
+SPLIT_SEED = 42
+
+
 def get_arrays(dataset: dict):
+    """Return fit, validation and test arrays. Validation is normal-only."""
     train  = dataset["train_normal"]
     test   = dataset["test_set"]
-    X_tr   = train[FEATURE_COLS].values.astype(float)
+    X_all  = train[FEATURE_COLS].values.astype(float)
+    rng    = np.random.default_rng(SPLIT_SEED)
+    idx    = rng.permutation(len(X_all))
+    n_val  = int(len(X_all) * VAL_FRACTION)
+    X_val  = X_all[idx[:n_val]]
+    X_fit  = X_all[idx[n_val:]]
     X_te   = test[FEATURE_COLS].values.astype(float)
-    y_te   = dataset["test_labels"]
-    labels = dataset["attack_labels"]
-    return X_tr, X_te, y_te, labels
+    y_te   = np.asarray(dataset["test_labels"])
+    labels = np.asarray(dataset["attack_labels"], dtype=object)
+    return X_fit, X_val, X_te, y_te, labels
 
 
-def find_best_threshold(detector, X_te, y_te,
-                        thresholds=np.linspace(0.1, 0.9, 17)):
-    """Grid-search threshold maximising F1 on anomaly class."""
-    scores = detector.score(X_te)
-    best_t, best_f1 = 0.5, 0.0
-    for t in thresholds:
-        preds = (scores >= t).astype(int)
-        tp = int(((preds == 1) & (y_te == 1)).sum())
-        fp = int(((preds == 1) & (y_te == 0)).sum())
-        fn = int(((preds == 0) & (y_te == 1)).sum())
-        prec = tp / (tp + fp + 1e-10)
-        rec  = tp / (tp + fn + 1e-10)
-        f1   = 2 * prec * rec / (prec + rec + 1e-10)
-        if f1 > best_f1:
-            best_f1, best_t = f1, t
-    return best_t
+def fit_and_threshold(det, X_fit, X_val):
+    """Fit on normal data, then set the threshold on held-out normal data."""
+    det.fit(X_fit)
+    return det.threshold_for_fpr(X_val, TARGET_FPR)
 
 
 # ---------------------------------------------------------------------------
@@ -69,15 +76,15 @@ def run_baseline(dataset: dict) -> list[dict]:
     print("EXPERIMENT 1: Baseline Benchmark (Clean Data)")
     print("="*60)
 
-    X_tr, X_te, y_te, _ = get_arrays(dataset)
+    X_fit, X_val, X_te, y_te, _ = get_arrays(dataset)
     results = []
 
     for det in build_detectors():
         print(f"\n  Training {det.name}...")
-        det.fit(X_tr)
-        t = find_best_threshold(det, X_te, y_te)
+        t = fit_and_threshold(det, X_fit, X_val)
         metrics = det.evaluate(X_te, y_te, threshold=t)
-        metrics["best_threshold"] = round(t, 3)
+        metrics["threshold"] = round(t, 4)
+        metrics["threshold_method"] = f"validation normal data, target FPR {TARGET_FPR}"
         results.append(metrics)
 
         print(f"    AUC-ROC    : {metrics['auc_roc']:.4f}")
@@ -93,7 +100,7 @@ def run_baseline(dataset: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Experiment 2 — Evasion curves (Security Decay)
+# Experiment 2: Evasion curves
 # ---------------------------------------------------------------------------
 
 def run_evasion_curves(dataset: dict) -> dict:
@@ -101,15 +108,16 @@ def run_evasion_curves(dataset: dict) -> dict:
     print("EXPERIMENT 2: Evasion Curves (Adversarial Perturbation)")
     print("="*60)
 
-    X_tr, X_te, y_te, _ = get_arrays(dataset)
+    X_fit, X_val, X_te, y_te, _ = get_arrays(dataset)
     anomaly_mask = y_te == 1
     X_te_normal  = X_te[~anomaly_mask]
     X_te_anomaly = X_te[anomaly_mask]
 
-    # Train all detectors once on clean data
+    # Train all detectors once on clean data; thresholds fixed from validation
     detectors = build_detectors()
+    thresholds = {}
     for det in detectors:
-        det.fit(X_tr)
+        thresholds[det.name] = fit_and_threshold(det, X_fit, X_val)
 
     perturbation_configs = {
         "gaussian_noise": {
@@ -157,19 +165,18 @@ def run_evasion_curves(dataset: dict) -> dict:
                                      np.ones(len(X_anom_p))])
 
             for det in detectors:
-                t = find_best_threshold(det, X_eval, y_eval)
+                t = thresholds[det.name]
                 m = det.evaluate(X_eval, y_eval, threshold=t)
-                try:
-                    auc = roc_auc_score(y_eval, det.score(X_eval))
-                except Exception:
-                    auc = 0.0
+                auc = m["auc_roc"]
                 curves[det.name].append({
                     "level": level,
                     "auc_roc": round(auc, 4),
                     "f1_anomaly": m["f1_anomaly"],
                     "recall_anomaly": m["recall_anomaly"],
+                    # Share of perturbed attack samples flagged at the
+                    # fixed validation threshold (same as recall here).
                     "detection_rate": round(
-                        float(np.mean(det.score(X_anom_p) >= 0.5)), 4
+                        float(np.mean(det.score(X_anom_p) >= t)), 4
                     )
                 })
                 print(f"    {det.name:<22} ε={level:.2f}  "
@@ -196,19 +203,19 @@ def run_attack_breakdown(dataset: dict) -> list[dict]:
     print("EXPERIMENT 3: Per-Detector, Per-Attack-Class Breakdown")
     print("="*60)
 
-    X_tr, X_te, y_te, attack_labels = get_arrays(dataset)
+    X_fit, X_val, X_te, y_te, attack_labels = get_arrays(dataset)
     attack_classes = ["port_scan", "dos", "exfiltration", "brute_force"]
 
     detectors = build_detectors()
-    for det in detectors:
-        det.fit(X_tr)
+    thresholds = {det.name: fit_and_threshold(det, X_fit, X_val)
+                  for det in detectors}
 
-    normal_mask = attack_labels == "normal"
+    normal_mask = y_te == 0
     results = []
 
     for det in detectors:
         scores = det.score(X_te)
-        t = find_best_threshold(det, X_te, y_te)
+        t = thresholds[det.name]
 
         for attack in attack_classes:
             attack_mask = attack_labels == attack
@@ -261,19 +268,17 @@ def run_training_size_sensitivity(dataset: dict) -> list[dict]:
     print("EXPERIMENT 4: Training Size Sensitivity")
     print("="*60)
 
-    _, X_te, y_te, _ = get_arrays(dataset)
-    X_tr_full = dataset["train_normal"][FEATURE_COLS].values.astype(float)
+    X_fit_full, X_val, X_te, y_te, _ = get_arrays(dataset)
 
     fractions = [0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0]
     results = []
 
     for frac in fractions:
-        n = max(10, int(len(X_tr_full) * frac))
-        X_tr_sub = X_tr_full[:n]
+        n = max(10, int(len(X_fit_full) * frac))
+        X_tr_sub = X_fit_full[:n]
 
         for det in build_detectors():
-            det.fit(X_tr_sub)
-            t = find_best_threshold(det, X_te, y_te)
+            t = fit_and_threshold(det, X_tr_sub, X_val)
             m = det.evaluate(X_te, y_te, threshold=t)
 
             row = {

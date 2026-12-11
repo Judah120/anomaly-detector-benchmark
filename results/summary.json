@@ -1,0 +1,26 @@
+{
+  "Isolation Forest": {
+    "auc_roc": 0.9978,
+    "avg_precision": 0.9984,
+    "f1_anomaly": 0.9631,
+    "recall_anomaly": 1.0,
+    "precision_anomaly": 0.9288,
+    "accuracy": 0.954
+  },
+  "One-Class SVM": {
+    "auc_roc": 1.0,
+    "avg_precision": 1.0,
+    "f1_anomaly": 0.9677,
+    "recall_anomaly": 1.0,
+    "precision_anomaly": 0.9375,
+    "accuracy": 0.96
+  },
+  "Autoencoder": {
+    "auc_roc": 1.0,
+    "avg_precision": 1.0,
+    "f1_anomaly": 0.96,
+    "recall_anomaly": 1.0,
+    "precision_anomaly": 0.9231,
+    "accuracy": 0.95
+  }
+}

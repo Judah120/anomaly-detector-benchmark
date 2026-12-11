@@ -21,9 +21,20 @@ Three unsupervised anomaly detectors benchmarked under identical conditions:
 
 All three expose the same interface:
     fit(X_train)  →  self
-    score(X)      →  np.ndarray  (higher = more anomalous)
+    raw_score(X)  →  np.ndarray  (higher = more anomalous, model units)
+    score(X)      →  np.ndarray  (raw score rescaled with training statistics)
+    threshold_for_fpr(X_val_normal, target_fpr)  →  float
     predict(X, threshold)  →  np.ndarray  (1 = anomaly, 0 = normal)
     evaluate(X, y, threshold)  →  dict
+
+Score calibration
+-----------------
+score() rescales raw scores with the minimum and maximum raw score seen on
+the TRAINING data, stored at fit() time. A sample's score therefore depends
+only on that sample, never on the other samples scored in the same call.
+Training samples fall between 0 and 1; values above 1 are more anomalous than
+anything seen in training. Thresholds should be chosen on held-out normal data
+with threshold_for_fpr(), not on the test set.
 """
 
 import numpy as np
@@ -55,8 +66,25 @@ class BaseDetector:
     def _scale(self, X: np.ndarray) -> np.ndarray:
         return self.scaler.transform(X)
 
-    def score(self, X: np.ndarray) -> np.ndarray:
+    def raw_score(self, X: np.ndarray) -> np.ndarray:
+        """Unscaled anomaly score in model units (higher = more anomalous)."""
         raise NotImplementedError
+
+    def _calibrate(self, X_train: np.ndarray) -> None:
+        """Store training score range so score() is batch independent."""
+        raw = self.raw_score(X_train)
+        self._ref_min = float(raw.min())
+        self._ref_max = float(raw.max())
+
+    def score(self, X: np.ndarray) -> np.ndarray:
+        assert self.is_fitted, "Call fit() first."
+        raw = self.raw_score(X)
+        return (raw - self._ref_min) / (self._ref_max - self._ref_min + 1e-10)
+
+    def threshold_for_fpr(self, X_val_normal: np.ndarray,
+                          target_fpr: float = 0.05) -> float:
+        """Threshold that flags about target_fpr of held-out normal data."""
+        return float(np.quantile(self.score(X_val_normal), 1 - target_fpr))
 
     def predict(self, X: np.ndarray, threshold: float = 0.5) -> np.ndarray:
         scores = self.score(X)
@@ -64,6 +92,7 @@ class BaseDetector:
 
     def evaluate(self, X: np.ndarray, y: np.ndarray,
                  threshold: float = 0.5) -> dict:
+        y = np.asarray(y).astype(int)   # float labels would break report keys
         scores = self.score(X)
         preds  = (scores >= threshold).astype(int)
         report = classification_report(y, preds, output_dict=True,
@@ -95,9 +124,8 @@ class IsolationForestDetector(BaseDetector):
     """
     Isolation Forest anomaly detector.
 
-    Anomaly score is the normalised path length: shorter paths → more anomalous.
-    We invert and normalise the raw score_samples output so that
-    higher values indicate greater anomaly probability.
+    Raw score is the negated score_samples output: shorter average path
+    length gives a higher raw score, meaning more anomalous.
     """
     name = "Isolation Forest"
 
@@ -115,14 +143,12 @@ class IsolationForestDetector(BaseDetector):
         X_s = self._scale_fit(X)
         self.model.fit(X_s)
         self.is_fitted = True
+        self._calibrate(X)
         return self
 
-    def score(self, X: np.ndarray) -> np.ndarray:
-        assert self.is_fitted
+    def raw_score(self, X: np.ndarray) -> np.ndarray:
         X_s = self._scale(X)
-        raw = self.model.score_samples(X_s)   # more negative = more anomalous
-        inv = -raw
-        return (inv - inv.min()) / (inv.max() - inv.min() + 1e-10)
+        return -self.model.score_samples(X_s)   # higher = more anomalous
 
 
 # ---------------------------------------------------------------------------
@@ -134,7 +160,7 @@ class OneClassSVMDetector(BaseDetector):
     One-Class SVM anomaly detector (RBF kernel).
 
     decision_function returns signed distance from the hyperplane;
-    negative = anomaly. We normalise to [0,1], higher = more anomalous.
+    negative = anomaly. The raw score is its negation, so higher = more anomalous.
     """
     name = "One-Class SVM"
 
@@ -147,14 +173,12 @@ class OneClassSVMDetector(BaseDetector):
         X_s = self._scale_fit(X)
         self.model.fit(X_s)
         self.is_fitted = True
+        self._calibrate(X)
         return self
 
-    def score(self, X: np.ndarray) -> np.ndarray:
-        assert self.is_fitted
+    def raw_score(self, X: np.ndarray) -> np.ndarray:
         X_s = self._scale(X)
-        raw = self.model.decision_function(X_s)  # negative = anomaly
-        inv = -raw
-        return (inv - inv.min()) / (inv.max() - inv.min() + 1e-10)
+        return -self.model.decision_function(X_s)  # higher = more anomalous
 
 
 # ---------------------------------------------------------------------------
@@ -272,21 +296,19 @@ class AutoencoderDetector(BaseDetector):
             self.train_losses.append(epoch_loss)
 
         self.is_fitted = True
+        self._calibrate(X)
         return self
 
     def reconstruct(self, X: np.ndarray) -> np.ndarray:
-        assert self.is_fitted
         X_s = self._scale(X)
         activations = self._forward(X_s)
         return activations[-1]
 
-    def score(self, X: np.ndarray) -> np.ndarray:
-        """Reconstruction error per sample, normalised to [0,1]."""
-        assert self.is_fitted
+    def raw_score(self, X: np.ndarray) -> np.ndarray:
+        """Mean squared reconstruction error per sample."""
         X_s = self._scale(X)
         reconstructed = self.reconstruct(X)
-        errors = np.mean((X_s - reconstructed) ** 2, axis=1)
-        return (errors - errors.min()) / (errors.max() - errors.min() + 1e-10)
+        return np.mean((X_s - reconstructed) ** 2, axis=1)
 
 
 # ---------------------------------------------------------------------------
